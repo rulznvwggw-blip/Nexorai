@@ -1,0 +1,179 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // ---- Shared Hardened Primitives ----
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerified() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isAdmin() {
+      return isVerified() && (
+        request.auth.token.email == 'uaruld@gmail.com' ||
+        exists(/databases/$(database)/documents/admins/$(request.auth.uid))
+      );
+    }
+
+    // ---- Validation Blueprints ----
+    function isValidUser(data) {
+      return data.uid is string && data.uid.size() >= 1 && data.uid.size() <= 128
+        && data.uid.matches('^[a-zA-Z0-9_\\-]+$')
+        && data.email is string && data.email.size() >= 3 && data.email.size() <= 254
+        && data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 120
+        && (!('photoURL' in data) || (data.photoURL is string && data.photoURL.size() <= 512))
+        && data.role in ['user', 'admin']
+        && data.status in ['active', 'suspended']
+        && data.balanceIdr is number && data.balanceIdr >= 0
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidProvider(data) {
+      return data.slug is string && data.slug.size() >= 1 && data.slug.size() <= 64
+        && data.slug.matches('^[a-zA-Z0-9_\\-]+$')
+        && data.name is string && data.name.size() >= 1 && data.name.size() <= 100
+        && data.status in ['active', 'inactive', 'degraded']
+        && data.modelCount is number && data.modelCount >= 0
+        && data.syncedAt is timestamp;
+    }
+
+    function isValidModel(data) {
+      return data.modelId is string && data.modelId.size() >= 1 && data.modelId.size() <= 160
+        && data.providerSlug is string && data.providerSlug.size() >= 1 && data.providerSlug.size() <= 64
+        && data.providerName is string && data.providerName.size() >= 1 && data.providerName.size() <= 100
+        && data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 160
+        && data.inputPricePer1M is number && data.inputPricePer1M >= 0
+        && data.outputPricePer1M is number && data.outputPricePer1M >= 0
+        && (!('providerInputCostPer1M' in data) || (data.providerInputCostPer1M is number && data.providerInputCostPer1M >= 0))
+        && (!('providerOutputCostPer1M' in data) || (data.providerOutputCostPer1M is number && data.providerOutputCostPer1M >= 0))
+        && data.status in ['active', 'inactive']
+        && data.syncedAt is timestamp;
+    }
+
+    function isValidSetting(data) {
+      return data.minimumDepositIdr is number && data.minimumDepositIdr >= 0
+        && data.minimumRequestBalanceIdr is number && data.minimumRequestBalanceIdr >= 0
+        && data.defaultMarginPercent is number && data.defaultMarginPercent >= 0 && data.defaultMarginPercent <= 500
+        && data.updatedAt is timestamp;
+    }
+
+    // ---- /users/{userId} (PII Isolated to Owner or Admin) ----
+    match /users/{userId} {
+      allow get: if isSignedIn() && isValidId(userId) && (request.auth.uid == userId || isAdmin());
+      allow list: if isAdmin();
+
+      // Prevent self-assigned admin role and fake initial balance on create
+      allow create: if isVerified() && isValidId(userId)
+        && request.auth.uid == userId
+        && isValidUser(incoming())
+        && incoming().keys().hasAll(['uid', 'email', 'displayName', 'role', 'status', 'balanceIdr', 'createdAt', 'updatedAt'])
+        && incoming().keys().hasOnly(['uid', 'email', 'displayName', 'photoURL', 'role', 'status', 'balanceIdr', 'createdAt', 'updatedAt'])
+        && incoming().uid == request.auth.uid
+        && incoming().email == request.auth.token.email
+        && incoming().role == 'user'
+        && incoming().status == 'active'
+        && incoming().balanceIdr == 0
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+
+      // Action-based update: users may only update profile displayName/photoURL; role/balance/status are admin-only
+      allow update: if isVerified() && isValidId(userId) && isValidUser(incoming()) && (
+        isAdmin() || (
+          request.auth.uid == userId
+          && incoming().uid == existing().uid
+          && incoming().email == existing().email
+          && incoming().role == existing().role
+          && incoming().status == existing().status
+          && incoming().balanceIdr == existing().balanceIdr
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'photoURL', 'updatedAt'])
+        )
+      );
+
+      allow delete: if isAdmin() && isValidId(userId);
+    }
+
+    // ---- /admins/{userId} ----
+    match /admins/{userId} {
+      allow get: if isSignedIn() && isValidId(userId) && (request.auth.uid == userId || isAdmin());
+      allow list: if isAdmin();
+      allow write: if false; // Admin roster changes must happen via trusted server / Firebase Console
+    }
+
+    // ---- /api_keys/{keyId} (Owner Read; Server/Admin Write in Phase 3) ----
+    match /api_keys/{keyId} {
+      allow get: if isSignedIn() && isValidId(keyId) && (resource.data.ownerId == request.auth.uid || isAdmin());
+      allow list: if isSignedIn() && (resource.data.ownerId == request.auth.uid || isAdmin());
+      // API keys are cryptographically generated server-side only (never from client SDK)
+      allow create, delete: if false;
+      allow update: if isAdmin() && isValidId(keyId);
+    }
+
+    // ---- /providers/{providerId} ----
+    match /providers/{providerId} {
+      allow get: if isValidId(providerId);
+      allow list: if true;
+      allow create, update: if isAdmin() && isValidId(providerId) && isValidProvider(incoming())
+        && incoming().keys().hasAll(['slug', 'name', 'status', 'modelCount', 'syncedAt'])
+        && incoming().keys().hasOnly(['slug', 'name', 'status', 'modelCount', 'syncedAt']);
+      allow delete: if isAdmin() && isValidId(providerId);
+    }
+
+    // ---- /models/{modelId} ----
+    match /models/{modelId} {
+      allow get: if isValidId(modelId);
+      allow list: if resource.data.status == 'active' || isAdmin();
+      allow create, update: if isAdmin() && isValidId(modelId) && isValidModel(incoming())
+        && incoming().keys().hasAll(['modelId', 'providerSlug', 'providerName', 'displayName', 'inputPricePer1M', 'outputPricePer1M', 'status', 'syncedAt'])
+        && incoming().keys().hasOnly(['modelId', 'providerSlug', 'providerName', 'displayName', 'inputPricePer1M', 'outputPricePer1M', 'providerInputCostPer1M', 'providerOutputCostPer1M', 'status', 'syncedAt']);
+      allow delete: if isAdmin() && isValidId(modelId);
+    }
+
+    // ---- /usage_logs/{logId} (Immutable Server-Side Billing Ledger) ----
+    match /usage_logs/{logId} {
+      allow get: if isSignedIn() && isValidId(logId) && (resource.data.ownerId == request.auth.uid || isAdmin());
+      allow list: if isSignedIn() && (resource.data.ownerId == request.auth.uid || isAdmin());
+      allow write: if false;
+    }
+
+    // ---- /transactions/{txId} (Immutable Financial Ledger) ----
+    match /transactions/{txId} {
+      allow get: if isSignedIn() && isValidId(txId) && (resource.data.ownerId == request.auth.uid || isAdmin());
+      allow list: if isSignedIn() && (resource.data.ownerId == request.auth.uid || isAdmin());
+      allow write: if false;
+    }
+
+    // ---- /settings/{settingId} ----
+    match /settings/{settingId} {
+      allow get: if isValidId(settingId);
+      allow list: if true;
+      allow create, update: if isAdmin() && isValidId(settingId) && isValidSetting(incoming())
+        && incoming().keys().hasAll(['minimumDepositIdr', 'minimumRequestBalanceIdr', 'defaultMarginPercent', 'updatedAt'])
+        && incoming().keys().hasOnly(['minimumDepositIdr', 'minimumRequestBalanceIdr', 'defaultMarginPercent', 'updatedAt'])
+        && incoming().updatedAt == request.time;
+      allow delete: if false;
+    }
+  }
+}

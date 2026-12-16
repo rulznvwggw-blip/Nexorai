@@ -1,0 +1,6 @@
+{
+  "name": "NEXORA AI",
+  "description": "Multi-provider AI API marketplace gateway with unified API keys, prepaid billing, and real-time token accounting powered by 9Router.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

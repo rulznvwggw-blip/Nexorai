@@ -1,0 +1,23 @@
+services:
+  nexora-ai:
+    build:
+      context: ../..
+      dockerfile: deployment/docker/Dockerfile
+    container_name: nexora-ai
+    restart: unless-stopped
+    env_file:
+      - ../../.env
+    ports:
+      - "127.0.0.1:3000:3000"
+    volumes:
+      - nexora_data:/app/data
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:3000/api/health"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 15s
+
+volumes:
+  nexora_data:
+    driver: local

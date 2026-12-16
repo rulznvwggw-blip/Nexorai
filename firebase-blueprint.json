@@ -1,0 +1,159 @@
+{
+  "entities": {
+    "User": {
+      "title": "User",
+      "description": "Registered customer or administrator account profile. Role defaults to user and cannot be elevated by client.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "email": { "type": "string", "format": "email", "maxLength": 254 },
+        "displayName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "photoURL": { "type": "string", "maxLength": 512 },
+        "role": { "type": "string", "enum": ["user", "admin"] },
+        "status": { "type": "string", "enum": ["active", "suspended"] },
+        "balanceIdr": { "type": "number" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "email", "displayName", "role", "status", "balanceIdr", "createdAt", "updatedAt"]
+    },
+    "AdminMarker": {
+      "title": "AdminMarker",
+      "description": "Trusted marker document designating administrator UIDs.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "email": { "type": "string", "format": "email", "maxLength": 254 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "email", "createdAt"]
+    },
+    "ApiKey": {
+      "title": "ApiKey",
+      "description": "Customer API key metadata. Plaintext secret is never stored.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "name": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "keyPrefix": { "type": "string", "minLength": 4, "maxLength": 24 },
+        "keyHash": { "type": "string", "minLength": 32, "maxLength": 128 },
+        "status": { "type": "string", "enum": ["active", "revoked"] },
+        "usageLimitIdr": { "type": "number" },
+        "usedIdr": { "type": "number" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "lastUsedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerId", "name", "keyPrefix", "keyHash", "status", "usedIdr", "createdAt"]
+    },
+    "Provider": {
+      "title": "Provider",
+      "description": "AI provider synchronized from upstream 9Router gateway.",
+      "type": "object",
+      "properties": {
+        "slug": { "type": "string", "minLength": 1, "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "name": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "status": { "type": "string", "enum": ["active", "inactive", "degraded"] },
+        "modelCount": { "type": "number" },
+        "syncedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["slug", "name", "status", "modelCount", "syncedAt"]
+    },
+    "Model": {
+      "title": "Model",
+      "description": "AI model available from 9Router with admin-configured customer pricing.",
+      "type": "object",
+      "properties": {
+        "modelId": { "type": "string", "minLength": 1, "maxLength": 160 },
+        "providerSlug": { "type": "string", "minLength": 1, "maxLength": 64 },
+        "providerName": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "displayName": { "type": "string", "minLength": 1, "maxLength": 160 },
+        "inputPricePer1M": { "type": "number" },
+        "outputPricePer1M": { "type": "number" },
+        "providerInputCostPer1M": { "type": "number" },
+        "providerOutputCostPer1M": { "type": "number" },
+        "status": { "type": "string", "enum": ["active", "inactive"] },
+        "syncedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["modelId", "providerSlug", "providerName", "displayName", "inputPricePer1M", "outputPricePer1M", "status", "syncedAt"]
+    },
+    "UsageLog": {
+      "title": "UsageLog",
+      "description": "Immutable record of actual token consumption and prepaid billing deduction per API request.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "requestId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "apiKeyId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "modelId": { "type": "string", "minLength": 1, "maxLength": 160 },
+        "inputTokens": { "type": "number" },
+        "outputTokens": { "type": "number" },
+        "customerCostIdr": { "type": "number" },
+        "providerCostIdr": { "type": "number" },
+        "marginIdr": { "type": "number" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerId", "requestId", "apiKeyId", "modelId", "inputTokens", "outputTokens", "customerCostIdr", "createdAt"]
+    },
+    "Transaction": {
+      "title": "Transaction",
+      "description": "Immutable financial ledger entry for deposits, usage deductions, and refunds.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "type": { "type": "string", "enum": ["deposit", "usage_deduction", "refund", "admin_adjustment"] },
+        "amountIdr": { "type": "number" },
+        "status": { "type": "string", "enum": ["pending", "completed", "failed", "refunded"] },
+        "referenceId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "description": { "type": "string", "minLength": 1, "maxLength": 240 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerId", "type", "amountIdr", "status", "referenceId", "description", "createdAt"]
+    },
+    "MarketplaceSetting": {
+      "title": "MarketplaceSetting",
+      "description": "Global marketplace billing thresholds and integration state flags.",
+      "type": "object",
+      "properties": {
+        "minimumDepositIdr": { "type": "number" },
+        "minimumRequestBalanceIdr": { "type": "number" },
+        "defaultMarginPercent": { "type": "number" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["minimumDepositIdr", "minimumRequestBalanceIdr", "defaultMarginPercent", "updatedAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/User" },
+      "description": "Customer and admin profile documents isolated per user."
+    },
+    "/admins/{userId}": {
+      "schema": { "$ref": "#/entities/AdminMarker" },
+      "description": "Trusted administrator role lookup documents."
+    },
+    "/api_keys/{keyId}": {
+      "schema": { "$ref": "#/entities/ApiKey" },
+      "description": "Customer API key hashes and metadata."
+    },
+    "/providers/{providerId}": {
+      "schema": { "$ref": "#/entities/Provider" },
+      "description": "Providers synchronized from upstream 9Router gateway."
+    },
+    "/models/{modelId}": {
+      "schema": { "$ref": "#/entities/Model" },
+      "description": "Models synchronized from 9Router with admin-configured pricing."
+    },
+    "/usage_logs/{logId}": {
+      "schema": { "$ref": "#/entities/UsageLog" },
+      "description": "Per-request token accounting and billing records."
+    },
+    "/transactions/{txId}": {
+      "schema": { "$ref": "#/entities/Transaction" },
+      "description": "Financial transaction ledger for deposits and deductions."
+    },
+    "/settings/{settingId}": {
+      "schema": { "$ref": "#/entities/MarketplaceSetting" },
+      "description": "Global marketplace billing and margin configuration."
+    }
+  }
+}
